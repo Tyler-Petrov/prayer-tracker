@@ -4,11 +4,13 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig, loadEnv } from 'vite';
 
 export default defineConfig(({ mode }) => ({
-	// 5173 is Meal Tracker's. Extra hosts the dev server answers to (a Tailscale name, say) come from
-	// DEV_ALLOWED_HOSTS in .env.local, comma-separated, so they stay out of this public repo.
+	// `pnpm dev` (scripts/dev.mjs) starts Vite from 5191 (5173 is Meal Tracker's) and takes the next free port
+	// when another worktree has it, on every interface for the Tailscale URLs. Extra hosts the dev server answers
+	// to (a Tailscale name, say) come from DEV_ALLOWED_HOSTS in .env.local, comma-separated, so they stay out of
+	// this public repo.
 	server: {
 		port: 5191,
-		strictPort: true,
+		host: true,
 		allowedHosts: (loadEnv(mode, process.cwd(), '').DEV_ALLOWED_HOSTS ?? '')
 			.split(',')
 			.map((host) => host.trim())

@@ -25,3 +25,7 @@ vite.config.ts.timestamp-*
 
 # Screenshots from browser testing
 /.screenshots
+
+# The background dev server (scripts/dev.mjs)
+.dev-server.sock*
+.dev-server.log

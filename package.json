@@ -4,7 +4,7 @@
 	"version": "0.0.1",
 	"type": "module",
 	"scripts": {
-		"dev": "convex dev --start \"vite dev --host 0.0.0.0\"",
+		"dev": "node scripts/dev.mjs",
 		"build": "vite build",
 		"sign-in": "node scripts/sign-in.mjs",
 		"preview": "vite preview",
@@ -14,7 +14,6 @@
 		"lint": "prettier --check . && eslint .",
 		"format": "prettier --write .",
 		"test": "vitest run",
-		"dev:web": "vite dev --host 0.0.0.0",
 		"release": "node scripts/release.mjs"
 	},
 	"devDependencies": {

@@ -25,7 +25,12 @@ a PWA service worker. The app renders only in the browser (`ssr = false`). Svelt
 
 ## Running it
 
-- `pnpm dev` runs `convex dev` and Vite on port **5191** (`--host 0.0.0.0`; 5173 is Meal Tracker's).
+- `pnpm dev` (`scripts/dev.mjs`) starts this worktree's dev server in the background, `convex dev` plus Vite from
+  port **5191** up (5173 is Meal Tracker's; another worktree's server takes the next free port), and watches it:
+  a header with the branch, the local and Tailscale URLs, Restart / Stop / Worktrees / Sign in, then the logs.
+  Every later `pnpm dev` in the worktree attaches to the same server. Without a terminal (an agent) it prints
+  the URLs and the logs instead, and the full log is in `.dev-server.log`. It stops 30 seconds after nothing
+  is watching. `pnpm dev restart`, `pnpm dev stop`, `pnpm dev servers` (every worktree's), `pnpm dev --help`.
 - `pnpm test` (Vitest): `convex/shared/*.test.ts` in Node, the Convex functions (`convex/*.test.ts`) with
   convex-test in the edge runtime.
 - `pnpm check` (svelte-check + `tsc` over `convex/`), `pnpm lint`, `pnpm format`.
@@ -36,8 +41,9 @@ a PWA service worker. The app renders only in the browser (`ssr = false`). Svelt
 Sign-in is Google only, so to use the app in a browser run `pnpm sign-in [who] [path]`. It prints a sign-in
 link, good for five minutes, that signs the browser in and then opens the path. `who` defaults to the test user
 (Clerk external id `prayer-test`, username `prayer_test`, no email); pass an email to sign in as someone who has
-signed in with Google. If the test user is missing, `node scripts/create-test-user.mjs` makes it. Set
-`SIGN_IN_ORIGIN` when the dev server isn't on `http://localhost:5191`. Both scripts read `CLERK_SECRET_KEY`
+signed in with Google. If the test user is missing, `node scripts/create-test-user.mjs` makes it. The link is
+on this worktree's running dev server, at its localhost URL (set `SIGN_IN_ORIGIN` for another); `pnpm dev
+sign-in` and the dev server's Sign in button make one on its Tailscale HTTPS URL instead. Both scripts read `CLERK_SECRET_KEY`
 from `.env.local` and only work with Clerk's development instance. Never sign in as, or create, users with real
 people's emails.
 
