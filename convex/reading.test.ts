@@ -72,6 +72,40 @@ describe('reading plans', () => {
 		expect(done).toMatchObject({ chaptersRead: 4, chaptersTotal: 4, behind: 0, next: null });
 	});
 
+	test('put every chapter read on a day on that day, and move the rest up', async () => {
+		const t = convexTest(schema, modules);
+		const ann = await signedIn(t, 'ann');
+		const oneADay = { ...twoADay, chaptersPerDay: 1 };
+		const planId = await ann.mutation(api.reading.create, { book: 'Ruth', fields: oneADay });
+		const today = '2026-11-27';
+		const plan = await ann.query(api.reading.get, { planId, today });
+		const [ruth1, ruth2, ruth3] = plan!.readings;
+
+		// On the 27th: Ruth 1, a day late, then today's Ruth 2 and Ruth 3 read ahead.
+		for (const reading of [ruth1, ruth2, ruth3])
+			await ann.mutation(api.reading.setRead, { readingId: reading.readingId, read: true, today });
+		const after = await ann.query(api.reading.get, { planId, today });
+		expect(after!.readings.map((r) => [r.date, r.from, r.read])).toEqual([
+			['2026-11-27', 1, true],
+			['2026-11-27', 2, true],
+			['2026-11-27', 3, true],
+			['2026-11-28', 4, false]
+		]);
+		expect(after).toMatchObject({ chaptersRead: 3, behind: 0, lastDate: '2026-11-28' });
+		const [day] = await ann.query(api.days.range, { from: today, to: today });
+		expect(day.readings.map((r) => r.from)).toEqual([1, 2, 3]);
+
+		// Unchecked, Ruth 3 stays on today, to read there.
+		await ann.mutation(api.reading.setRead, { readingId: ruth3.readingId, read: false, today });
+		const unchecked = await ann.query(api.reading.get, { planId, today });
+		expect(unchecked!.readings.map((r) => [r.date, r.from])).toEqual([
+			['2026-11-27', 1],
+			['2026-11-27', 2],
+			['2026-11-27', 3],
+			['2026-11-28', 4]
+		]);
+	});
+
 	test('plan again around chapters read ahead, without reading them twice', async () => {
 		const t = convexTest(schema, modules);
 		const ann = await signedIn(t, 'ann');

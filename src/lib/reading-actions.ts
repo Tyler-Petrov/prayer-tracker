@@ -8,6 +8,7 @@ import type { Id } from '#convex/_generated/dataModel.js';
 import { passageLabel } from '#convex/shared/bible.js';
 import { toastError } from '#lib/errors.js';
 import { optimisticPlanRemoved, optimisticRead } from '#lib/optimistic.js';
+import { today } from '#lib/today.svelte.js';
 
 type Reading = {
 	readingId: Id<'readings'>;
@@ -22,11 +23,15 @@ export function readingActions() {
 	const removePlan = useMutation(api.reading.remove);
 
 	return {
-		/** Read (or not). `withToast` says so once saved (the menus say what they did). */
+		/**
+		 * Read (or not). Read, it goes on today, with the plan's readings moving up behind one read ahead.
+		 * `withToast` says so once saved (the menus say what they did).
+		 */
 		read(reading: Reading, read: boolean, withToast = false) {
+			const day = today.current;
 			return setRead(
-				{ readingId: reading.readingId, read },
-				{ optimisticUpdate: optimisticRead(reading, read) }
+				{ readingId: reading.readingId, read, today: day },
+				{ optimisticUpdate: optimisticRead(reading, read, day) }
 			).then(() => {
 				if (withToast)
 					toast(

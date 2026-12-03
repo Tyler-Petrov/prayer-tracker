@@ -5,6 +5,7 @@ import {
 	chapterCount,
 	planReadings,
 	planSchedule,
+	readOn,
 	validatePlan,
 	type MissedReadings,
 	type ReadingPlanFields
@@ -167,11 +168,31 @@ export async function catchUp(
 	await replan(ctx, plan, fields, rrule);
 }
 
-/** Marks a reading read or not, keeping its plan's `chaptersRead` in step. Idempotent. */
-export async function setReadingRead(ctx: MutationCtx, reading: Doc<'readings'>, read: boolean) {
+/**
+ * Marks a reading read or not, keeping its plan's `chaptersRead` in step. Read on `today`, it goes on today, and
+ * the plan's readings move around it as shared/bible.ts readOn says. Idempotent.
+ */
+export async function setReadingRead(
+	ctx: MutationCtx,
+	reading: Doc<'readings'>,
+	read: boolean,
+	today?: YMD
+) {
 	if (reading.read === read) return;
-	const plan = await ctx.db.get('readingPlans', reading.planId);
 	await ctx.db.patch('readings', reading._id, { read });
+	if (read && today !== undefined && reading.date !== today) {
+		const readings = await ctx.db
+			.query('readings')
+			.withIndex('by_planId_and_date', (q) => q.eq('planId', reading.planId))
+			.take(PLAN_READINGS_MAX);
+		const moves = readOn(
+			readings.map((r) => ({ ...r, id: r._id })),
+			reading._id,
+			today
+		);
+		for (const [id, date] of moves) await ctx.db.patch('readings', id, { date });
+	}
+	const plan = await ctx.db.get('readingPlans', reading.planId);
 	if (!plan) return;
 	const change = read ? chapters(reading) : -chapters(reading);
 	await ctx.db.patch('readingPlans', plan._id, {

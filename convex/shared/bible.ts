@@ -90,6 +90,8 @@ const CHAPTERS = new Map<string, number>(BOOKS);
 export const isBook = (name: string): name is Book => CHAPTERS.has(name);
 /** How many chapters `book` has. */
 export const chaptersIn = (book: Book) => CHAPTERS.get(book)!;
+/** Where `book` comes in the Bible, for sorting (-1 for a name that isn't one). */
+export const bookOrder = (book: string) => BOOKS.findIndex(([name]) => name === book);
 
 /** One reading: chapters `from` through `to` of a book, inclusive. */
 export type Passage = { from: number; to: number };
@@ -198,4 +200,33 @@ export function planReadings(
 		passages.length
 	);
 	return passages.slice(0, dates.length).map((passage, i) => ({ ...passage, date: dates[i] }));
+}
+
+/** A plan's reading, as readOn needs it. */
+type PlannedReading<Id> = Passage & { id: Id; date: YMD; read: boolean };
+
+/**
+ * Where a plan's readings go when the one with `id` is checked off on `today`: on today, as everything read on a
+ * day goes, whichever day it was planned for. Read ahead of its day, it leaves a gap in the days to come, so
+ * those of `readings` still to read after today move up, in chapter order, onto the days they were planned for
+ * and the one it left: the book ends a day sooner. The readings that move, each with its new day.
+ */
+export function readOn<Id>(
+	readings: readonly PlannedReading<Id>[],
+	id: Id,
+	today: YMD
+): Map<Id, YMD> {
+	const moves = new Map<Id, YMD>();
+	const reading = readings.find((r) => r.id === id);
+	if (!reading || reading.date === today) return moves;
+	moves.set(id, today);
+	if (reading.date < today) return moves;
+	const later = readings
+		.filter((r) => r.id !== id && !r.read && r.date > today)
+		.sort((a, b) => a.from - b.from);
+	const days = [reading.date, ...later.map((r) => r.date)].sort();
+	later.forEach((r, i) => {
+		if (r.date !== days[i]) moves.set(r.id, days[i]);
+	});
+	return moves;
 }

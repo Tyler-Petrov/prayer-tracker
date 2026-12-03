@@ -8,9 +8,11 @@ import type { OptimisticLocalStore } from 'convex/browser';
 import type { FunctionReturnType } from 'convex/server';
 import { api } from '#convex/_generated/api.js';
 import type { Id } from '#convex/_generated/dataModel.js';
+import { bookOrder, readOn } from '#convex/shared/bible.js';
 
 type RequestId = Id<'requests'>;
 type Item = FunctionReturnType<typeof api.days.range>[number]['items'][number];
+type DayReading = FunctionReturnType<typeof api.days.range>[number]['readings'][number];
 
 const daysOf = (store: OptimisticLocalStore) => store.getAllQueries(api.days.range);
 
@@ -193,50 +195,112 @@ export function optimisticRemoved(requestId: RequestId) {
 }
 
 /**
- * reading.setRead: the reading checked (or not) on every loaded day and plan page, and its plan's chapters read
- * and next reading on Overview. Which reading is next, and how far behind, arrive with the server.
+ * reading.setRead: the reading checked (or not) on every loaded day and plan page, and its plan's chapters read.
+ * Checked off, it moves to `today`, and the plan's readings move around it as the server moves them
+ * (shared/bible.ts readOn); without the plan's page loaded only the reading checked moves, and the rest arrive
+ * with the server.
  */
 export function optimisticRead(
-	reading: { readingId: Id<'readings'>; planId: Id<'readingPlans'>; from: number; to: number },
-	read: boolean
+	reading: {
+		readingId: Id<'readings'>;
+		planId: Id<'readingPlans'>;
+		book: string;
+		from: number;
+		to: number;
+	},
+	read: boolean,
+	today: string
 ) {
+	const id = reading.readingId;
 	const chapters = reading.to - reading.from + 1;
 	return (store: OptimisticLocalStore) => {
-		let was: boolean | undefined;
+		const pages = store
+			.getAllQueries(api.reading.get)
+			.filter(({ value }) => value?.planId === reading.planId);
+		const planned = pages.find(({ value }) => value)?.value?.readings;
+		let current = planned?.find((r) => r.readingId === id);
+		for (const { value } of daysOf(store))
+			for (const day of value ?? [])
+				for (const r of day.readings)
+					if (r.readingId === id && !current) current = { ...r, date: day.date };
+		if (!current || current.read === read) return;
+
+		const moves = !read
+			? new Map<Id<'readings'>, string>()
+			: planned
+				? readOn(
+						planned.map((r) => ({ ...r, id: r.readingId })),
+						id,
+						today
+					)
+				: new Map(current.date === today ? [] : [[id, today]]);
+		const checked = <R extends { readingId: Id<'readings'>; read: boolean }>(r: R) =>
+			r.readingId === id ? { ...r, read } : r;
+
 		for (const { args, value } of daysOf(store)) {
 			if (!value) continue;
+			const seen = new Map<Id<'readings'>, DayReading>();
 			let changed = false;
-			const next = value.map((day) => {
-				if (!day.readings.some((r) => r.readingId === reading.readingId)) return day;
+			const days = value.map((day) => {
+				if (!day.readings.some((r) => r.readingId === id || moves.has(r.readingId))) return day;
 				changed = true;
-				return {
-					...day,
-					readings: day.readings.map((r) => {
-						if (r.readingId !== reading.readingId) return r;
-						was = r.read;
-						return { ...r, read };
-					})
-				};
+				const readings = day.readings.map(checked).filter((r) => {
+					if (!moves.has(r.readingId)) return true;
+					seen.set(r.readingId, r);
+					return false;
+				});
+				return { ...day, readings };
 			});
-			if (changed) store.setQuery(api.days.range, args, next);
-		}
-		for (const { args, value } of store.getAllQueries(api.reading.get)) {
-			if (!value || value.planId !== reading.planId) continue;
-			was ??= value.readings.find((r) => r.readingId === reading.readingId)?.read;
-			const readings = value.readings.map((r) =>
-				r.readingId === reading.readingId ? { ...r, read } : r
+			for (const [movedId, date] of moves) {
+				if (date < args.from || date > args.to) continue;
+				const known =
+					movedId === id ? { ...reading, read } : planned?.find((r) => r.readingId === movedId);
+				const moved =
+					seen.get(movedId) ??
+					(known && {
+						readingId: movedId,
+						planId: reading.planId,
+						book: reading.book,
+						from: known.from,
+						to: known.to,
+						read: known.read
+					});
+				if (!moved) continue;
+				changed = true;
+				const at = days.findIndex((d) => d.date === date);
+				const day = at < 0 ? { date, items: [], readings: [] } : days[at];
+				const next = {
+					...day,
+					readings: [...day.readings, moved].sort(
+						(a, b) => bookOrder(a.book) - bookOrder(b.book) || a.from - b.from
+					)
+				};
+				if (at < 0) days.push(next);
+				else days[at] = next;
+			}
+			if (!changed) continue;
+			store.setQuery(
+				api.days.range,
+				args,
+				days
+					.filter((day) => day.items.length > 0 || day.readings.length > 0)
+					.sort((a, b) => a.date.localeCompare(b.date))
 			);
-			const next = readings.find((r) => !r.read);
+		}
+
+		const change = read ? chapters : -chapters;
+		const readings = planned
+			?.map((r) => ({ ...checked(r), date: moves.get(r.readingId) ?? r.date }))
+			.sort((a, b) => a.date.localeCompare(b.date) || a.from - b.from);
+		for (const { args, value } of pages) {
+			if (!value || !readings) continue;
 			store.setQuery(api.reading.get, args, {
 				...value,
+				...progress(readings, args.today),
 				readings,
-				next: next
-					? { readingId: next.readingId, date: next.date, from: next.from, to: next.to }
-					: null
+				chaptersRead: Math.max(0, value.chaptersRead + change)
 			});
 		}
-		if (was === undefined || was === read) return;
-		const change = read ? chapters : -chapters;
 		for (const { args, value } of store.getAllQueries(api.reading.list)) {
 			if (!value) continue;
 			store.setQuery(
@@ -244,18 +308,30 @@ export function optimisticRead(
 				args,
 				value.map((plan) =>
 					plan.planId === reading.planId
-						? { ...plan, chaptersRead: Math.max(0, plan.chaptersRead + change) }
+						? {
+								...plan,
+								...(readings && progress(readings, args.today)),
+								chaptersRead: Math.max(0, plan.chaptersRead + change)
+							}
 						: plan
 				)
 			);
 		}
-		for (const { args, value } of store.getAllQueries(api.reading.get)) {
-			if (!value || value.planId !== reading.planId) continue;
-			store.setQuery(api.reading.get, args, {
-				...value,
-				chaptersRead: Math.max(0, value.chaptersRead + change)
-			});
-		}
+	};
+}
+
+/** A plan's next reading, how far behind it is and its last day, from all its readings in order (as planView). */
+function progress(
+	readings: { readingId: Id<'readings'>; date: string; from: number; to: number; read: boolean }[],
+	today: string
+) {
+	const next = readings.find((r) => !r.read);
+	return {
+		next: next
+			? { readingId: next.readingId, date: next.date, from: next.from, to: next.to }
+			: null,
+		behind: readings.filter((r) => !r.read && r.date < today).length,
+		lastDate: readings.at(-1)?.date ?? null
 	};
 }
 
