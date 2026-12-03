@@ -63,13 +63,16 @@ export const get = userQuery({
 			.take(PLAN_READINGS_MAX);
 		return {
 			...(await planView(ctx, plan, args.today)),
-			readings: readings.map((reading) => ({
-				readingId: reading._id,
-				date: reading.date,
-				from: reading.from,
-				to: reading.to,
-				read: reading.read
-			}))
+			// By day, and on a day in chapter order (as optimisticRead keeps them).
+			readings: readings
+				.sort((a, b) => a.date.localeCompare(b.date) || a.from - b.from)
+				.map((reading) => ({
+					readingId: reading._id,
+					date: reading.date,
+					from: reading.from,
+					to: reading.to,
+					read: reading.read
+				}))
 		};
 	}
 });
@@ -134,13 +137,17 @@ export const catchUp = userMutation({
 	}
 });
 
-/** Read (`read: true`) or not. */
+/**
+ * Read (`read: true`) or not. Read on `today`, it goes on today, and one read ahead moves the readings after it
+ * up a day (shared/bible.ts readOn). `today` is optional only for app versions from before it was sent.
+ */
 export const setRead = userMutation({
-	args: { readingId: v.id('readings'), read: v.boolean() },
+	args: { readingId: v.id('readings'), read: v.boolean(), today: v.optional(v.string()) },
 	returns: v.null(),
-	handler: async (ctx, { readingId, read }) => {
+	handler: async (ctx, { readingId, read, today }) => {
+		if (today !== undefined) assertDate(today);
 		const reading = await getOwned(ctx, ctx.userId, 'readings', readingId);
-		await setReadingRead(ctx, reading, read);
+		await setReadingRead(ctx, reading, read, today);
 		return null;
 	}
 });

@@ -5,6 +5,7 @@ import {
 	NEW_TESTAMENT,
 	passageLabel,
 	planReadings,
+	readOn,
 	splitBook,
 	validatePlan,
 	type ReadingPlanFields
@@ -108,5 +109,38 @@ describe('planReadings', () => {
 			validatePlan('Romans', daily({ repeat: { kind: 'weekly', interval: 1, weekdays: [] } }))
 		).toMatch(/day of the week/);
 		expect(() => planReadings('Romans', daily({ startDate: '2026-02-30' }))).toThrow();
+	});
+});
+
+describe('readOn', () => {
+	// Ruth, a chapter a day from the 26th; Ruth 1 is read.
+	const ruth = [
+		{ id: 1, date: '2026-11-26', from: 1, to: 1, read: true },
+		{ id: 2, date: '2026-11-27', from: 2, to: 2, read: false },
+		{ id: 3, date: '2026-11-28', from: 3, to: 3, read: false },
+		{ id: 4, date: '2026-11-29', from: 4, to: 4, read: false }
+	];
+	const moves = (id: number, today: string) => [...readOn(ruth, id, today)];
+
+	test("leaves today's reading where it is", () => {
+		expect(moves(2, '2026-11-27')).toEqual([]);
+	});
+
+	test('brings one read ahead to today, and the rest up a day', () => {
+		expect(moves(3, '2026-11-27')).toEqual([
+			[3, '2026-11-27'],
+			[4, '2026-11-28']
+		]);
+		// Two days ahead: Ruth 2 keeps tomorrow, Ruth 4 takes the day Ruth 3 left.
+		expect(moves(3, '2026-11-26')).toEqual([
+			[3, '2026-11-26'],
+			[4, '2026-11-28']
+		]);
+		// The last one leaves nothing to fill.
+		expect(moves(4, '2026-11-26')).toEqual([[4, '2026-11-26']]);
+	});
+
+	test('brings one from a day gone by to today, leaving the rest', () => {
+		expect(moves(2, '2026-11-28')).toEqual([[2, '2026-11-28']]);
 	});
 });

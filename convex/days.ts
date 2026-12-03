@@ -8,7 +8,7 @@
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import { assertDate, userQuery } from './functions';
-import { BOOKS } from './shared/bible';
+import { bookOrder } from './shared/bible';
 import { daysBetween, MAX_RANGE_DAYS, occurrences, OPEN_END, type YMD } from './shared/recurrence';
 
 /** Requests read per index range: more than this many reaching one range is an error, not a cut. */
@@ -34,8 +34,6 @@ export type DayItem = {
 	/** The day it was answered, when it was; it doesn't happen after it. */
 	answeredOn: YMD | null;
 };
-
-const bookOrder = (book: string) => BOOKS.findIndex(([name]) => name === book);
 
 /** A Bible reading on a day (reading.ts): chapters `from` through `to` of `book`. */
 export type DayReading = {
